@@ -1,0 +1,27 @@
+<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Skypal Admin</title>
+<style>body{font-family:system-ui;margin:0 auto;max-width:900px;padding:16px;background:#071433;color:#e8efff}input,select,button{font:inherit;padding:8px;margin:3px;border-radius:6px;border:0}button{background:#ffc83d;cursor:pointer}.box{background:#0f1d42;padding:10px;margin:8px 0;border-radius:8px}</style>
+<h1>Skypal admin</h1>
+<form id="lf"><input name="email" type="email" placeholder="Admin email" required><input name="password" type="password" placeholder="Password" required><button>Log in</button></form>
+<div id="panel" hidden><h3 id="stats"></h3><h2>Add or edit product</h2><form id="pf"></form><div id="products"></div><h2>Orders</h2><div id="orders"></div></div>
+<script src="config.js"></script>
+<script>
+let token,list=[];const $=id=>document.getElementById(id),F=['id','name','cat','price','mrp','rate','icon','stock'];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+$('pf').innerHTML=F.map(k=>`<input name="${k}" placeholder="${k==='id'?'id (blank = new)':k}" ${['id','rate','icon'].includes(k)?'':'required'}>`).join('')+'<button>Save product</button>';
+async function api(path,method='GET',body){
+ const r=await fetch(window.API+'/api'+path,{method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:body&&JSON.stringify(body)});
+ const d=await r.json();if(!r.ok){alert(d.error);throw new Error(d.error)}return d}
+$('lf').onsubmit=async e=>{e.preventDefault();const d=await api('/login','POST',Object.fromEntries(new FormData(e.target)));
+ if(d.user.role!=='admin')return alert('Not an admin account');token=d.token;e.target.hidden=true;$('panel').hidden=false;refresh()};
+$('pf').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries([...new FormData(e.target)].filter(x=>x[1]));await api('/admin/products','POST',d);e.target.reset();refresh()};
+function edit(id){const p=list.find(x=>x.id===id);F.forEach(k=>$('pf').elements[k].value=p[k]);$('pf').scrollIntoView()}
+async function del(id){if(confirm('Delete this product?')){await api('/admin/products/'+id,'DELETE');refresh()}}
+async function setStatus(id,status){await api('/admin/orders/'+id,'PATCH',{status});refresh()}
+async function refresh(){
+ list=await api('/products');const o=await api('/admin/orders');
+ const sales=o.filter(x=>x.status!=='Cancelled'&&(x.paid||x.status==='Delivered')).reduce((s,x)=>s+x.total,0);
+ $('stats').textContent=`Products: ${list.length} | Orders: ${o.length} | Collected: ₹${sales.toLocaleString('en-IN')}`;
+ $('products').innerHTML=list.map(p=>`<div class="box">${esc(p.icon)} ${esc(p.name)}, ₹${p.price}, stock ${p.stock} <button onclick="edit(${p.id})">Edit</button><button onclick="del(${p.id})">Delete</button></div>`).join('');
+ $('orders').innerHTML=o.map(x=>`<div class="box"><b>${x._id}</b> ₹${x.total} ${x.method} ${x.paid?'PAID':''}${x.paid&&x.status==='Cancelled'?' - REFUND in Razorpay dashboard':''}<br>${esc(x.user)}<br>${x.items.map(i=>esc(i.name)+' × '+i.qty).join(', ')}<br>${esc(x.addr)}<br>
+ ${['Cancelled','Pending payment'].includes(x.status)?x.status:`<select onchange="setStatus('${x._id}',this.value)">${['Ordered','Packed','Shipped','Delivered'].map(s=>`<option ${s===x.status?'selected':''}>${s}</option>`).join('')}</select>`}</div>`).join('')||'<p>No orders yet.</p>'}
+</script>

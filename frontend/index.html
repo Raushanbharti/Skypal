@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Skypal | Online Shopping</title>
+<style>
+:root{--navy:#0b1f4d;--blue:#1d4ed8;--sky:#7dd3fc;--gold:#ffc83d;--bg:#eef3fb;--card:#fff;--ink:#0f1b33;--mute:#5b6784}
+body.dark{--bg:#050d24;--card:#0f1d42;--ink:#e8efff;--mute:#9fb0d6}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 4%;background:linear-gradient(110deg,#071433,var(--navy),#16399a,#071433);background-size:300% 100%;animation:sky 14s ease infinite;color:#fff}
+@keyframes sky{50%{background-position:100% 0}}
+@media(prefers-reduced-motion:reduce){header,.hero{animation:none!important}}
+.logo{font-size:1.7rem;font-weight:800;cursor:pointer;background:none;border:0;color:#fff;padding:0}
+header input{flex:1;min-width:180px}
+input,select,textarea{font:inherit;padding:9px 12px;border:1px solid #9fb0d655;border-radius:8px;background:var(--card);color:var(--ink)}
+button{font:inherit;cursor:pointer;border:0;border-radius:8px;padding:8px 13px;background:var(--blue);color:#fff}
+header button.nav{background:#ffffff1f}
+button.gold{background:var(--gold);color:#1b1400;font-weight:700}
+button.ghost{background:transparent;color:var(--ink);border:1px solid #9fb0d677}
+main{max-width:1150px;margin:auto;padding:18px 4%}
+.hero{padding:34px 24px;border-radius:16px;color:#fff;background:linear-gradient(120deg,var(--navy),var(--blue),#0369a1,var(--navy));background-size:300% 100%;animation:sky 10s ease infinite}
+.hero h1{margin:0 0 6px;font-size:clamp(1.6rem,4vw,2.6rem)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.card,.box{background:var(--card);border-radius:12px;padding:14px}
+.pic{font-size:4.5rem;text-align:center;padding:16px;border-radius:10px;background:radial-gradient(circle,#dbeafe,#93c5fd);cursor:pointer}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.box{margin-bottom:12px}
+.mute{color:var(--mute);font-size:.9rem}
+s{color:var(--mute)}.off{color:#16a34a;font-weight:700}
+dialog{border:0;border-radius:14px;padding:20px;width:min(440px,94vw);background:var(--card);color:var(--ink)}
+dialog::backdrop{background:#020817bb}
+form{display:grid;gap:10px}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 18px;border-radius:8px;display:none;z-index:9}
+</style>
+</head>
+<body>
+<header>
+  <button class="logo" onclick="go('home')">✈️ Skypal</button>
+  <input id="q" placeholder="Search for products and brands" oninput="go('home')" aria-label="Search">
+  <button class="nav" onclick="go('wish')">♥ Wishlist <b id="wn"></b></button>
+  <button class="nav" onclick="go('cart')">🛒 Cart <b id="cn"></b></button>
+  <button class="nav" onclick="go('orders')">📦 Orders</button>
+  <button class="nav" id="acct" onclick="account()"></button>
+  <button class="nav" onclick="theme()" aria-label="Change theme">🌓</button>
+</header>
+<main id="app"></main>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status"></div>
+
+<script src="config.js"></script>
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script>
+let P=[],orders=[],token=null;
+async function api(path,method='GET',body){
+ const r=await fetch(window.API+'/api'+path,{method,headers:{'Content-Type':'application/json',...(token&&{Authorization:'Bearer '+token})},body:body&&JSON.stringify(body)});
+ const d=await r.json().catch(()=>({}));
+ if(!r.ok){if(r.status===401&&token)logout();toast(d.error||'Request failed');throw new Error(d.error)}
+ return d}
+const mem={};
+function load(k,d){try{const v=localStorage.getItem('sp_'+k);return v?JSON.parse(v):(mem[k]??d)}catch(e){return mem[k]??d}}
+function save(k,v){mem[k]=v;try{localStorage.setItem('sp_'+k,JSON.stringify(v))}catch(e){}
+ const t=k.split('_')[0];if(token&&user&&k.endsWith(user.email)&&(t==='cart'||t==='wish'))api('/me','PUT',{[t]:v})}
+let user=load('user',null),page='home',cat='All',sort='pop',max=1e9,coupon=false;
+const $=id=>document.getElementById(id);
+const rs=n=>'₹'+n.toLocaleString('en-IN');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const key=k=>k+'_'+(user?user.email:'guest');
+const cart=()=>Object.fromEntries(Object.entries(load(key('cart'),{})).filter(([id])=>item(id)));
+const wish=()=>load(key('wish'),[]).filter(id=>item(id));
+const item=id=>P.find(p=>p.id==id);
+
+function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(t.t);t.t=setTimeout(()=>t.style.display='none',2500)}
+async function go(p){page=p;render();if(p==='orders'&&user){orders=await api('/orders');render()}}
+function theme(){document.body.classList.toggle('dark');save('dark',document.body.classList.contains('dark'))}
+
+function add(id,n=1){const c=cart();c[id]=Math.min((c[id]||0)+n,10);if(c[id]<1)delete c[id];save(key('cart'),c);if(n>0)toast('Added to cart');render()}
+function remove(id){const c=cart();delete c[id];save(key('cart'),c);render()}
+function like(id){let w=wish();w=w.includes(id)?w.filter(x=>x!==id):[...w,id];save(key('wish'),w);render()}
+function buy(id){if(!cart()[id])add(id);go('cart')}
+
+function price(p){return `<b>${rs(p.price)}</b> <s>${rs(p.mrp)}</s> <span class="off">${Math.round(100-p.price/p.mrp*100)}% off</span>`}
+function card(p){return `<div class="card">
+<div class="pic" onclick="view(${p.id})">${p.icon}</div>
+<h3>${p.name}</h3><div class="mute">★ ${p.rate} in ${p.cat}</div><p>${price(p)}</p>
+<div class="row"><button onclick="add(${p.id})">Add to cart</button><button class="gold" onclick="buy(${p.id})">Buy now</button>
+<button class="ghost" onclick="like(${p.id})" aria-label="Wishlist">${wish().includes(p.id)?'❤️':'♡'}</button></div></div>`}
+
+function show(html){$('dlg').innerHTML=html+'<p><button class="ghost" onclick="dlg.close()">Close</button></p>';if(!$('dlg').open)$('dlg').showModal()}
+function view(id){const p=item(id);show(`<div class="pic">${p.icon}</div><h2>${p.name}</h2><p>★ ${p.rate}</p><p>${price(p)}</p><p class="mute">7-day replacement, 1-year warranty on electronics. ${p.price>499?'Free delivery.':''}</p><button onclick="add(${p.id});dlg.close()">Add to cart</button>`)}
+
+function account(){
+ if(user){show(`<h2>Hello, ${esc(user.name)}</h2><p>${esc(user.email)}</p>${user.role==='admin'?'<p><a href="admin.html">Open admin panel</a></p>':''}<button onclick="logout()">Log out</button>`);return}
+ show(`<h2>Log in or sign up</h2><form onsubmit="login(event)"><input name="n" placeholder="Name (only for sign up)"><input name="e" type="email" placeholder="Email" required><input name="p" type="password" placeholder="Password (8+ characters)" minlength="8" required><button>Continue</button></form>`)}
+async function login(ev){ev.preventDefault();const f=ev.target,name=f.n.value.trim();
+ const d=await api(name?'/register':'/login','POST',{name,email:f.e.value,password:f.p.value});
+ const gc=cart(),gw=wish();token=d.token;user=d.user;save('token',token);save('user',user);
+ save('cart_guest',{});save('wish_guest',[]);
+ save(key('cart'),{...d.cart,...gc});save(key('wish'),[...new Set([...d.wish,...gw])]);
+ $('dlg').close();toast('Logged in');render()}
+function logout(){user=token=null;save('user',null);save('token',null);$('dlg').close();go('home')}
+
+function totals(){const sub=Object.entries(cart()).reduce((s,[id,n])=>s+item(id).price*n,0);
+ const disc=coupon?Math.min(Math.round(sub*.1),1000):0,ship=sub&&sub<500?49:0;return{sub,disc,ship,total:sub-disc+ship}}
+function apply(){coupon=$('cp').value.trim().toUpperCase()==='SKY10';toast(coupon?'Coupon applied':'Invalid coupon');render()}
+
+function checkout(){
+ if(!user){account();return toast('Log in to place your order')}
+ show(`<h2>Pay ${rs(totals().total)}</h2><form onsubmit="pay(event)"><input name="ph" placeholder="10-digit mobile" pattern="[0-9]{10}" required>
+ <textarea name="ad" placeholder="Full address" required></textarea><input name="pin" placeholder="PIN code" pattern="[0-9]{6}" required>
+ <select name="m"><option value="Online">UPI, card or net banking</option><option value="COD">Cash on delivery</option></select><button class="gold">Place order</button></form>`)}
+function placed(){save(key('cart'),{});coupon=false;toast('Order placed');go('orders')}
+async function pay(ev){ev.preventDefault();const f=ev.target,btn=f.querySelector('button');btn.disabled=true;
+ try{const d=await api('/orders','POST',{items:cart(),coupon:coupon?'SKY10':'',method:f.m.value,addr:f.ad.value+', '+f.pin.value+', Ph: '+f.ph.value});
+ $('dlg').close();if(d.done)return placed();
+ new Razorpay({key:d.key,order_id:d.order_id,amount:d.amount,currency:'INR',name:'Skypal',prefill:{name:user.name,email:user.email,contact:f.ph.value},theme:{color:'#0b1f4d'},
+  handler:async res=>{await api('/verify','POST',res);placed()}}).open()}
+ finally{btn.disabled=false}}
+async function cancel(id){await api('/orders/'+id+'/cancel','POST');toast('Order cancelled');go('orders')}
+function reorder(id){const o=orders.find(x=>x._id===id);save(key('cart'),{...cart(),...Object.fromEntries(o.items.map(i=>[i.id,i.qty]))});go('cart')}
+
+function home(){
+ const q=$('q').value.toLowerCase();
+ let l=P.filter(p=>(cat==='All'||p.cat===cat)&&p.price<=max&&(p.name+p.cat).toLowerCase().includes(q));
+ l.sort((a,b)=>sort==='low'?a.price-b.price:sort==='high'?b.price-a.price:b.rate-a.rate);
+ const opt=(v,t,c)=>`<option value="${v}" ${v==c?'selected':''}>${t}</option>`;
+ return `<div class="hero"><h1>Big Sky Sale is live</h1><div>Use code SKY10 for 10% off, up to ₹1,000.</div></div>
+ <div class="bar">${['All',...new Set(P.map(p=>p.cat))].map(c=>`<button class="${c===cat?'':'ghost'}" onclick="cat='${c}';render()">${c}</button>`).join('')}
+ <select onchange="sort=this.value;render()" aria-label="Sort">${opt('pop','Top rated',sort)}${opt('low','Price: low to high',sort)}${opt('high','Price: high to low',sort)}</select>
+ <select onchange="max=+this.value;render()" aria-label="Price limit">${opt(1e9,'Any price',max)}${opt(1000,'Under ₹1,000',max)}${opt(5000,'Under ₹5,000',max)}${opt(25000,'Under ₹25,000',max)}</select></div>
+ <div class="grid">${l.map(card).join('')||'<p>No products found. Try another search or filter.</p>'}</div>`}
+
+const views={
+home,
+wish(){return '<h2>My wishlist</h2><div class="grid">'+(wish().map(id=>card(item(id))).join('')||'<p>Tap ♡ on a product to save it here.</p>')+'</div>'},
+cart(){const c=Object.entries(cart());if(!c.length)return'<h2>Your cart is empty</h2><button onclick="go(\'home\')">Shop now</button>';
+ const t=totals();return '<h2>My cart</h2>'+c.map(([id,n])=>{const p=item(id);return `<div class="box row"><span>${p.icon} ${p.name}<br>${price(p)}</span><span class="row"><button onclick="add(${id},-1)">−</button><b>${n}</b><button onclick="add(${id},1)">+</button><button class="ghost" onclick="remove(${id})">Remove</button></span></div>`}).join('')+
+ `<div class="box"><input id="cp" placeholder="Coupon code" value="${coupon?'SKY10':''}"> <button onclick="apply()">Apply</button>
+ <p>Subtotal: ${rs(t.sub)}<br>Discount: −${rs(t.disc)}<br>Delivery: ${t.ship?rs(t.ship):'Free'}</p><h3>Total: ${rs(t.total)}</h3><button class="gold" onclick="checkout()">Proceed to pay</button></div>`},
+orders(){if(!user)return'<h2>Log in to see your order history</h2><button onclick="account()">Log in</button>';
+ return '<h2>Order history</h2>'+(orders.map(o=>`<div class="box"><div class="row"><b>${o._id}</b><b class="off">${o.status}</b></div>
+ <p>${o.items.map(i=>esc(i.icon+' '+i.name)+' × '+i.qty).join('<br>')}</p><p class="mute">${new Date(o.createdAt).toLocaleString('en-IN')}<br>${rs(o.total)}, ${o.method}${o.paid?' (paid)':''}<br>${esc(o.addr)}</p>
+ <button onclick="reorder('${o._id}')">Buy again</button> ${['Ordered','Packed'].includes(o.status)?`<button class="ghost" onclick="cancel('${o._id}')">Cancel order</button>`:''}</div>`).join('')||'<p>No orders yet.</p>')}
+};
+
+function render(){
+ $('app').innerHTML=views[page]();
+ $('cn').textContent=Object.values(cart()).reduce((a,b)=>a+b,0)||'';
+ $('wn').textContent=wish().length||'';
+ $('acct').textContent=user?'👤 '+user.name.split(' ')[0]:'👤 Log in';
+}
+if(load('dark',false))document.body.classList.add('dark');
+token=load('token',null);
+$('app').innerHTML='<p>Loading store. A sleeping free server can take a minute.</p>';
+api('/products').then(d=>{P=d.map(p=>({...p,name:esc(p.name),cat:p.cat.replace(/[<>"'&\\]/g,''),icon:esc(p.icon)}));render()})
+ .catch(()=>$('app').innerHTML='<p>Could not reach the server. Check config.js and reload.</p>');
+setInterval(()=>{if(page==='orders'&&user&&!$('dlg').open)go('orders')},30000);
+</script>
+</body>
+</html>
